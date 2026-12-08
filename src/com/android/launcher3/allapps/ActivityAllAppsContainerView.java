@@ -1260,6 +1260,12 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     }
 
     private void createHolders() {
+        // Every AlphabeticalAppsList registers itself on the store when it is created. Drop the
+        // previous holders' lists before replacing them, otherwise each rebind leaves one more
+        // stale list behind and every AllAppsStore#setApps() has to rebuild all of them.
+        for (ActivityAllAppsContainerView<?>.AdapterHolder holder : mAH) {
+            mAllAppsStore.removeUpdateListener(holder.mAppsList);
+        }
         mAH.clear();
         mAH.addAll(tabController.createHolders());
         mAH.add(createHolder(SEARCH));
