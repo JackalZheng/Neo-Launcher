@@ -59,6 +59,16 @@ class AllAppViewPagerAdapter(
     private val pageFilters = mutableListOf<PageFilter>()
     private var onPageCountChanged: ((Int) -> Unit)? = null
 
+    // What the currently built pages were generated from. If a recalculation yields the same
+    // thing there is nothing to rebuild.
+    private var lastBuild: BuildSignature? = null
+
+    // Rebuilding creates new AlphabeticalAppsLists, which register on (and get notified by) the
+    // store, and replaces views in the paged view. Anything that calls back into us while that is
+    // happening must not start a nested rebuild on the same stack.
+    private var rebuilding = false
+    private var updateRequestedWhileRebuilding = false
+
     private var predictedApps: List<ItemInfo> = emptyList()
     private var currentPredictionRow: PredictionRowView<*>? = null
 
@@ -84,8 +94,8 @@ class AllAppViewPagerAdapter(
         val hadPredictions = shouldShowPredictions()
         predictedApps = apps
         val hasPredictions = shouldShowPredictions()
-        if (hadPredictions != hasPredictions || currentPredictionRow == null) {
-            recalculateAndUpdate()
+        if (hadPredictions != hasPredictions || (hasPredictions && currentPredictionRow == null)) {
+            recalculateAndUpdate(force = true)
         } else {
             currentPredictionRow?.setPredictedApps(apps)
         }
@@ -108,7 +118,42 @@ class AllAppViewPagerAdapter(
         return pageRecyclerViews.getOrNull(page)
     }
 
-    fun recalculateAndUpdate() {
+    /**
+     * Stops listening to the store and drops the built pages. Call before replacing this adapter.
+     */
+    fun release() {
+        for (list in pageAppsLists) {
+            allAppsStore.removeUpdateListener(list)
+        }
+        unregisterIconContainers(allAppsStore)
+        currentPredictionRow?.let { allAppsStore.unregisterIconContainer(it) }
+        currentPredictionRow = null
+        pageRecyclerViews.clear()
+        pageAppsLists.clear()
+        lastBuild = null
+        updateRequestedWhileRebuilding = false
+    }
+
+    fun recalculateAndUpdate(force: Boolean = false) {
+        if (rebuilding) {
+            updateRequestedWhileRebuilding = true
+            return
+        }
+        rebuilding = true
+        try {
+            recalculateAndUpdateLocked(force)
+        } finally {
+            rebuilding = false
+        }
+        if (updateRequestedWhileRebuilding) {
+            updateRequestedWhileRebuilding = false
+            // Handle it once, on a fresh stack. If nothing changed the signature check makes this
+            // a no-op.
+            pagedView?.post { recalculateAndUpdate() }
+        }
+    }
+
+    private fun recalculateAndUpdateLocked(force: Boolean) {
         if (predictedApps.isEmpty()) {
             val launcher = ActivityContext.lookupContext(context) as? NeoLauncher
             val initial = launcher?.allAppsPredictions?.getContents()
@@ -159,6 +204,15 @@ class AllAppViewPagerAdapter(
         } else {
             1 + (totalApps - page0Capacity + otherPageCapacity - 1) / otherPageCapacity
         }
+
+        val signature = BuildSignature(
+            appItems.map { ComponentKey(it.componentName, it.user) },
+            newPageCount, columnCount, rowCount, showPredictions
+        )
+        if (!force && signature == lastBuild && pageRecyclerViews.size == newPageCount) {
+            return
+        }
+        lastBuild = signature
 
         updatePageAssignments(appItems, newPageCount)
 
@@ -323,6 +377,14 @@ class AllAppViewPagerAdapter(
             store.unregisterIconContainer(rv)
         }
     }
+
+    private data class BuildSignature(
+        val apps: List<ComponentKey>,
+        val pageCount: Int,
+        val columns: Int,
+        val rows: Int,
+        val showPredictions: Boolean
+    )
 
     private class PageFilter(
         private val pageAssignments: Map<ComponentKey, Int>,
