@@ -676,8 +676,36 @@ public class Launcher extends StatefulActivity<LauncherState>
         mDragController = new LauncherDragController(this);
     }
 
+    /**
+     * Set when the IDP changed while Launcher was not resumed (e.g. an app is being launched on
+     * top of us). The expensive rebuild is deferred to {@link #onResume()} and skipped if the
+     * layout signature is still the one that was last applied (Neo tw2).
+     */
+    private boolean mIdpChangePending = false;
+    private List<Object> mAppliedLayoutSignature = Collections.emptyList();
+
     @Override
     public void onIdpChanged(boolean modelPropertiesChanged) {
+        if (!modelPropertiesChanged && !hasBeenResumed()) {
+            mIdpChangePending = true;
+            FileLog.d(TAG, "onIdpChanged: not resumed, deferring UI rebuild to onResume");
+            return;
+        }
+        mIdpChangePending = false;
+        onHandleConfigurationChanged();
+    }
+
+    private void applyPendingIdpChange() {
+        if (!mIdpChangePending) {
+            return;
+        }
+        mIdpChangePending = false;
+        List<Object> current = mDeviceProfile.inv.getLayoutSignature();
+        if (current.equals(mAppliedLayoutSignature)) {
+            FileLog.d(TAG, "applyPendingIdpChange: layout unchanged, skipping rebuild");
+            return;
+        }
+        FileLog.d(TAG, "applyPendingIdpChange: layout changed, rebuilding");
         onHandleConfigurationChanged();
     }
 
@@ -735,6 +763,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
 
         mDeviceProfile = deviceProfile;
+        mAppliedLayoutSignature = deviceProfile.inv.getLayoutSignature();
         if (refactorTaskbarUiState()) {
             mLauncherUiState.setDeviceProfile(deviceProfile);
         }
@@ -1209,6 +1238,7 @@ public class Launcher extends StatefulActivity<LauncherState>
     protected void onResume() {
         TraceHelper.INSTANCE.beginSection(ON_RESUME_EVT);
         super.onResume();
+        applyPendingIdpChange();
 
         if (mDeferOverlayCallbacks) {
             scheduleDeferredCheck();

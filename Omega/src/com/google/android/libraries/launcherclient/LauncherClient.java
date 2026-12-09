@@ -37,6 +37,7 @@ import android.os.Message;
 import android.os.Process;
 import android.os.RemoteException;
 import android.util.Log;
+import android.view.Choreographer;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
@@ -61,7 +62,7 @@ public class LauncherClient {
             launcherClientService.disconnect();
             LauncherClient.loadApiVersion(context);
             if ((activityState & 2) != 0) {
-                connect();
+                connect(true);
             }
         }
     };
@@ -154,7 +155,7 @@ public class LauncherClient {
             loadApiVersion(activity);
         }
 
-        connect();
+        scheduleConnect();
         if (mActivity.getWindow() != null &&
                 mActivity.getWindow().peekDecorView() != null &&
                 mActivity.getWindow().peekDecorView().isAttachedToWindow()) {
@@ -217,7 +218,7 @@ public class LauncherClient {
     public final void onStart() {
         if (!isDestroyed) {
             launcherClientService.setStopped(false);
-            connect();
+            scheduleConnect();
             activityState |= 1;
             if (overlay != null && layoutParams != null) {
                 try {
@@ -230,6 +231,7 @@ public class LauncherClient {
 
     public final void onStop() {
         if (!isDestroyed) {
+            cancelScheduledConnect();
             launcherClientService.setStopped(true);
             baseClientService.disconnect();
             activityState &= -2;
@@ -249,23 +251,79 @@ public class LauncherClient {
             } catch (IllegalArgumentException ignored) {
             }
             isDestroyed = true;
+            cancelScheduledConnect();
             baseClientService.disconnect();
             launcherClientService.disconnect();
         }
     }
 
+    /**
+     * Delay between the first frame callback after onStart and the actual bindService calls.
+     * Binding on onStart cold-starts Pixel Bridge and wakes the Google app right while the
+     * launcher is doing its (already expensive) first measure/layout/draw after returning home.
+     */
+    private static final long CONNECT_DELAY_AFTER_FRAME_MS = 600;
+
+    private final Handler connectHandler = new Handler(Looper.getMainLooper());
+    private boolean connectScheduled = false;
+    private final Runnable connectRunnable = () -> {
+        connectScheduled = false;
+        if (!isDestroyed && (activityState & 1) != 0) {
+            connect(false);
+        }
+    };
+
+    /**
+     * Connects once the first frame after start has been produced, instead of synchronously in
+     * onStart. Skips everything if the services are already bound.
+     */
+    private void scheduleConnect() {
+        if (isDestroyed || connectScheduled) {
+            return;
+        }
+        if (launcherClientService.isBound() && baseClientService.isBound()) {
+            return;
+        }
+        connectScheduled = true;
+        Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
+            if (!connectScheduled) {
+                return;
+            }
+            // Runs after the frame in which the traversal happens has finished.
+            connectHandler.postDelayed(connectRunnable, CONNECT_DELAY_AFTER_FRAME_MS);
+        });
+    }
+
+    private void cancelScheduledConnect() {
+        connectScheduled = false;
+        connectHandler.removeCallbacks(connectRunnable);
+    }
+
     private void connect() {
-        if (!isDestroyed && (!launcherClientService.connect() || !baseClientService.connect())) {
+        connect(true);
+    }
+
+    /**
+     * @param force true for user/system initiated connects (reconnect, swipe, preference change),
+     *              which bypass the crash/kill backoff.
+     */
+    private void connect(boolean force) {
+        if (isDestroyed) {
+            return;
+        }
+        boolean ok = launcherClientService.connect(force) & baseClientService.connect(force);
+        if (!ok) {
             mActivity.runOnUiThread(() -> setServiceState(0));
         }
     }
 
     public void reconnect() {
+        cancelScheduledConnect();
         baseClientService.disconnect();
         launcherClientService.disconnect();
         LauncherClient.loadApiVersion(mActivity);
         if ((activityState & 2) != 0) {
-            connect();
+            connect(true);
         }
     }
 

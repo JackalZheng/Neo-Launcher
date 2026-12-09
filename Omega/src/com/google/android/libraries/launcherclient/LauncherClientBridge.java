@@ -51,7 +51,13 @@ public class LauncherClientBridge extends IBridgeCallback.Stub implements Servic
     }
 
     @Override
+    public void onBindingDied(ComponentName name) {
+        mClientService.onBridgeLost();
+    }
+
+    @Override
     public void onServiceDisconnected(ComponentName name) {
+        mClientService.onBridgeLost();
         if (mConnectionName != null) {
             mClientService.onServiceDisconnected(mConnectionName);
             mConnectionName = null;

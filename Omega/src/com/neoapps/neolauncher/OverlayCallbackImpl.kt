@@ -94,35 +94,40 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
     }
 
     override fun onDetachedFromWindow() {
-        launcherClient!!.onDetachedFromWindow()
+        launcherClient?.onDetachedFromWindow()
     }
 
+    // Lifecycle callbacks only record the activity state in LauncherClient. The service connection
+    // is established after the first frame (see LauncherClient#scheduleConnect) and the recorded
+    // state is delivered to the overlay by LauncherClient#exchangeConfig once the connection
+    // (including the Pixel Bridge IBridge handshake) has completed, so nothing here blocks on a
+    // binder call while the launcher is returning to the foreground.
     override fun onActivityStarted() {
-        launcherClient!!.onStart()
+        launcherClient?.onStart()
     }
 
     override fun onActivityResumed() {
-        launcherClient!!.onResume()
+        launcherClient?.onResume()
     }
 
     override fun onActivityPaused() {
-        launcherClient!!.onPause()
+        launcherClient?.onPause()
     }
 
     override fun onActivityStopped() {
-        launcherClient!!.onStop()
+        launcherClient?.onStop()
     }
 
     override fun openOverlay() {
-        launcherClient!!.showOverlay(true)
+        launcherClient?.takeIf { it.isConnected }?.showOverlay(true)
     }
 
     override fun hideOverlay(animate: Boolean) {
-        launcherClient!!.hideOverlay(animate)
+        launcherClient?.takeIf { it.isConnected }?.hideOverlay(animate)
     }
 
     override fun hideOverlay(duration: Int) {
-        launcherClient!!.hideOverlay(duration)
+        launcherClient?.takeIf { it.isConnected }?.hideOverlay(duration)
     }
 
 
@@ -134,6 +139,8 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
         if (ev == null) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // A swipe is a user action: connect right away (bypasses the post-frame delay and
+                // the reconnect backoff) if the overlay is not connected yet.
                 if (launcherClient != null && !launcherClient!!.isConnected) {
                     launcherClient?.reconnect()
                 }

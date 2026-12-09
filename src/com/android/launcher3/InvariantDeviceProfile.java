@@ -308,7 +308,7 @@ public class InvariantDeviceProfile {
                     if ((flags & (CHANGE_DENSITY | CHANGE_SUPPORTED_BOUNDS
                             | CHANGE_NAVIGATION_MODE | CHANGE_TASKBAR_PINNING
                             | CHANGE_DESKTOP_MODE)) != 0) {
-                        onConfigChanged();
+                        onConfigChanged(true /* fromDisplayChange */, flags);
                     }
                 });
         lifeCycle.addCloseable(() -> dc.setPriorityListener(null));
@@ -337,6 +337,44 @@ public class InvariantDeviceProfile {
                 mMainExecutor, i -> onConfigChanged());
         localeReceiver.register(actionsFilter(Intent.ACTION_LOCALE_CHANGED));
         lifeCycle.addCloseable(localeReceiver);
+    }
+
+    /**
+     * Snapshot of everything that drives the visible Launcher layout, taken at the end of the
+     * last {@link #initGrid}. Used to avoid rebuilding the whole UI when a display change turned
+     * out not to change anything (Neo tw2).
+     */
+    private List<Object> mLayoutSignature = Collections.emptyList();
+
+    /** Returns the layout signature of the grid/device profiles that are currently active. */
+    public List<Object> getLayoutSignature() {
+        return mLayoutSignature;
+    }
+
+    private List<Object> computeLayoutSignature() {
+        ArrayList<Object> sig = new ArrayList<>();
+        sig.add(Arrays.asList(toModelState()));
+        sig.add(numShownHotseatIcons);
+        sig.add(numFolderRows);
+        sig.add(numFolderColumns);
+        sig.add(numAllAppsColumns);
+        sig.add(isFixedLandscape);
+        sig.add(enableTwoLinesInAllApps);
+        sig.add(gridType);
+        for (DeviceProfile dp : supportedProfiles) {
+            sig.add(dp.getDeviceProperties());
+            sig.add(new Rect(dp.getInsets()));
+            sig.add(dp.getWorkspaceIconProfile());
+            sig.add(dp.getAllAppsProfile());
+            sig.add(dp.getHotseatProfile());
+            sig.add(dp.getOverviewProfile());
+            sig.add(dp.numShownHotseatIcons);
+            sig.add(dp.hotseatBarSizePx);
+            sig.add(dp.allAppsShiftRange);
+            sig.add(dp.numShownAllAppsColumns);
+            sig.add(dp.folderIconSizePx);
+        }
+        return sig;
     }
 
     private void initGrid(String gridName) {
@@ -369,6 +407,7 @@ public class InvariantDeviceProfile {
                 + ", dbFile:" + dbFile
                 + ", LauncherPrefs GRID_NAME:" + mPrefs.get(GRID_NAME)
                 + ", LauncherPrefs DB_FILE:" + mPrefs.get(DB_FILE));
+        mLayoutSignature = computeLayoutSignature();
     }
 
     private List<DisplayOption> filterByColumnCount(
@@ -580,12 +619,37 @@ public class InvariantDeviceProfile {
 
     /** Updates IDP using the provided context. Notifies listeners of change. */
     public void onConfigChanged() {
+        onConfigChanged(false /* fromDisplayChange */, 0);
+    }
+
+    /**
+     * @param fromDisplayChange true when triggered by a DisplayController change (density,
+     *                          bounds, navigation mode, ...). In that case, if neither the model
+     *                          properties nor the layout signature changed, listeners are not
+     *                          notified, since they would only rebuild an identical UI.
+     *                          Preference / locale / grid-name driven calls always notify.
+     */
+    private void onConfigChanged(boolean fromDisplayChange, int displayFlags) {
         Object[] oldState = toModelState();
+        List<Object> oldSignature = mLayoutSignature;
 
         // Re-init grid
         initGrid(mPrefs.get(GRID_NAME));
 
         boolean modelPropsChanged = !Arrays.equals(oldState, toModelState());
+        boolean layoutChanged = !mLayoutSignature.equals(oldSignature);
+        FileLog.d(TAG, "onConfigChanged: fromDisplayChange=" + fromDisplayChange
+                + ", displayFlags=" + mDisplayController.getChangeFlagsString(displayFlags)
+                + ", modelPropsChanged=" + modelPropsChanged
+                + ", layoutChanged=" + layoutChanged
+                + (modelPropsChanged ? ", oldModel=" + Arrays.toString(oldState)
+                + ", newModel=" + Arrays.toString(toModelState()) : ""));
+
+        if (fromDisplayChange && !modelPropsChanged && !layoutChanged) {
+            FileLog.d(TAG, "onConfigChanged: nothing relevant changed, skipping listeners");
+            return;
+        }
+
         for (OnIDPChangeListener listener : mChangeListeners) {
             listener.onIdpChanged(modelPropsChanged);
         }
