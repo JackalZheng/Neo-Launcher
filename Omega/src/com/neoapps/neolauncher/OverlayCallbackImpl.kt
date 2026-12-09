@@ -32,6 +32,7 @@ import com.google.android.libraries.launcherclient.LauncherClientCallbacks
 import com.google.android.libraries.launcherclient.StaticInteger
 import com.neoapps.neolauncher.preferences.NeoPrefs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -45,21 +46,33 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
     private var flagsChanged = false
     private var flags = 0
     private var feedEnabled = false
+    private var lastProvider = ""
     private val prefs = NeoPrefs.getInstance()
     private var job: Job? = null
 
     init {
-        job = prefs.feedProvider.flow()
-            .onEach {
-                setEnableFeed(prefs.feedProvider.getValue())
-            }
-            .launchIn(launcher.lifecycleScope)
-
+        // Read the stored enable flag before constructing the client so the
+        // overlay attaches with the feed bit set on the first connect.
+        feedEnabled = prefs.feedProvider.getValue()
+        lastProvider = prefs.feedProvider.getStringValue()
         launcherClient = LauncherClient(
             launcher, this, StaticInteger(
                 (if (feedEnabled) 1 else 0) or 2 or 4 or 8
             )
         )
+
+        // Reconnect when either the enable toggle or the provider package changes.
+        job = combine(
+            prefs.feedProvider.flow(),
+            prefs.feedProvider.getStringFlow()
+        ) { enabled, provider -> enabled to provider }
+            .onEach { (enabled, provider) ->
+                if (enabled != feedEnabled || provider != lastProvider) {
+                    lastProvider = provider
+                    setEnableFeed(enabled)
+                }
+            }
+            .launchIn(launcher.lifecycleScope)
     }
 
     fun reconnect() {

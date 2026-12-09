@@ -441,9 +441,26 @@ public class LauncherClient {
     }
 
     private static void loadApiVersion(Context context) {
-        ResolveInfo resolveService = context.getPackageManager().resolveService(getIntent(context, false),
-                PackageManager.GET_META_DATA);
+        // Pixel Bridge has no service.api.version metadata. Read it from Google
+        // App (the real overlay), then fall back to the selected provider.
+        ResolveInfo resolveService = context.getPackageManager().resolveService(
+                googleOverlayProbeIntent(context), PackageManager.GET_META_DATA);
+        if (resolveService == null || resolveService.serviceInfo.metaData == null) {
+            resolveService = context.getPackageManager().resolveService(
+                    getIntent(context, false), PackageManager.GET_META_DATA);
+        }
         apiVersion = resolveService == null || resolveService.serviceInfo.metaData == null ? 1
                 : resolveService.serviceInfo.metaData.getInt("service.api.version", 1);
+    }
+
+    private static Intent googleOverlayProbeIntent(Context context) {
+        String pkg = context.getPackageName();
+        return new Intent("com.android.launcher3.WINDOW_OVERLAY")
+                .setPackage("com.google.android.googlequicksearchbox")
+                .setData(Uri.parse("app://" + pkg + ":" + Process.myUid())
+                        .buildUpon()
+                        .appendQueryParameter("v", Integer.toString(7))
+                        .appendQueryParameter("cv", Integer.toString(9))
+                        .build());
     }
 }

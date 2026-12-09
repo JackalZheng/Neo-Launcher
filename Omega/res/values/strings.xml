@@ -612,6 +612,7 @@
     <string name="title__dev_show_Dev">Show in Settings</string>
     <string name="title__dev_show_debug_info">Show debug info</string>
     <string name="title_feed_provider">Enable Feed Provider</string>
+    <string name="summary_feed_provider">Current: %1$s. Tap to change</string>
     <string name="title__restart_launcher">Restart</string>
     <string name="summary__dev_restart">Can be helpful if some settings are not properly applied</string>
     <string name="change_default_home">Set as Home App</string>

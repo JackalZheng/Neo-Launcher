@@ -163,6 +163,10 @@ fun TwoStatePreference(
                     selectedKeyOverride = selectedKey
                     coroutineScope.launch {
                         pref.setStringValue(selectedKey)
+                        // Selecting a provider should also turn the feature on.
+                        if (!pref.getValue()) {
+                            pref.setValue(true)
+                        }
                     }
                 }
             )

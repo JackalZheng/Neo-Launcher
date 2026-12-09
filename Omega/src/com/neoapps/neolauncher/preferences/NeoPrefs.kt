@@ -1241,7 +1241,7 @@ class NeoPrefs private constructor(val context: Context) {
         key1 = PrefKey.FEED_ENABLE,
         key2 = PrefKey.FEED_PROVIDER,
         titleId = R.string.title_feed_provider,
-        summaryId = R.string.title_smartspace_widget_provider,
+        summaryId = R.string.summary_feed_provider,
         defaultValue1 = false,
         defaultValue2 = "",
         entries = context.getFeedProviders(),

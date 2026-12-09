@@ -81,3 +81,13 @@
 -keep class com.android.launcher3.settings.** extends androidx.preference.Preference {
     public <init>(...);
 }
+
+# AIDL binder descriptors and Parcelable names must stay intact so the
+# launcher can talk to Pixel Bridge (IBridge) and Google overlay
+# (ILauncherOverlay / ILauncherOverlayCallback).
+-keep class com.google.android.libraries.launcherclient.** { *; }
+-keepclassmembers class com.google.android.libraries.launcherclient.** { *; }
+-keep class amirz.aidlbridge.** { *; }
+-keepclassmembers class amirz.aidlbridge.** { *; }
+-keepnames class com.google.android.libraries.launcherclient.**
+-keepnames class amirz.aidlbridge.**

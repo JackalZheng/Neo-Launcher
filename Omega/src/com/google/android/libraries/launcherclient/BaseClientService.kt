@@ -30,14 +30,19 @@ open class BaseClientService(val context: Context, flags: Int) : ServiceConnecti
     private val mFlags = flags
     val prefs = NeoPrefs.getInstance()
     private var isEnabled = false
+    // Pixel Bridge returns IBridge, not ILauncherOverlay. Always bind through
+    // LauncherClientBridge so the handshake is performed when needed.
+    private val mBridge: ServiceConnection = LauncherClientBridge(this, mFlags)
+
     fun connect(): Boolean {
         if (!isConnected) {
             try {
                 isEnabled = prefs.feedProvider.getValue()
-                if (isEnabled) {
+                val provider = prefs.feedProvider.getStringValue()
+                if (isEnabled && provider.isNotBlank()) {
                     isConnected = context.bindService(
-                        LauncherClient.getIntent(context, false),
-                        this,
+                        LauncherClient.getIntent(context, true),
+                        mBridge,
                         mFlags
                     )
                 }
@@ -50,7 +55,7 @@ open class BaseClientService(val context: Context, flags: Int) : ServiceConnecti
 
     fun disconnect() {
         if (isConnected) {
-            context.unbindService(this)
+            context.unbindService(mBridge)
             isConnected = false
         }
     }
