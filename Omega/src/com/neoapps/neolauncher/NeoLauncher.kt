@@ -478,6 +478,7 @@ class NeoLauncher : Launcher(), SavedStateRegistryOwner,
             Stream.of(
                 mHotseatPredictionController,
                 OmegaShortcuts.CUSTOMIZE,
+                OmegaShortcuts.DRAWER_TABS,
                 OmegaShortcuts.APP_UNINSTALL
             )
         )

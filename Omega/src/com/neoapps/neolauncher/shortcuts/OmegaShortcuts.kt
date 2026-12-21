@@ -22,6 +22,8 @@ import com.android.launcher3.popup.SystemShortcut
 import com.android.launcher3.util.ComponentKey
 import com.neoapps.neolauncher.NeoLauncher
 import com.neoapps.neolauncher.compose.components.ComposeBottomSheet
+import com.neoapps.neolauncher.groups.category.DrawerTabs
+import com.neoapps.neolauncher.groups.ui.AppTabsPickerSheet
 import com.neoapps.neolauncher.icons.CustomizeIconPage
 import com.neoapps.neolauncher.preferences.NeoPrefs
 import com.neoapps.neolauncher.util.hasFlag
@@ -152,7 +154,46 @@ class OmegaShortcuts {
         }
     }
 
+    /** tw3: long-press shortcut to choose which custom drawer tabs an app belongs to. */
+    class DrawerTabsPicker(
+        private val launcher: NeoLauncher,
+        itemInfo: ItemInfo,
+        originalView: View,
+    ) : SystemShortcut<NeoLauncher>(
+        R.drawable.ic_category,
+        R.string.app_drawer_tabs_title, launcher, itemInfo,
+        originalView
+    ) {
+        override fun onClick(v: View?) {
+            AbstractFloatingView.closeAllOpenViews(mTarget)
+            val key = mItemInfo.targetComponent?.let { ComponentKey(it, mItemInfo.user) } ?: return
+            val label = mItemInfo.title?.toString() ?: ""
+            ComposeBottomSheet.show(launcher) {
+                AppTabsPickerSheet(
+                    componentKey = key,
+                    appLabel = label,
+                    onClose = { close(true) }
+                )
+            }
+        }
+    }
+
     companion object {
+        val DRAWER_TABS = SystemShortcut.Factory<NeoLauncher> { activity, itemInfo, originalView ->
+            val isApp = itemInfo is AppInfo ||
+                    itemInfo.itemType == LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
+            // getGroups() falls back to default groups when tab categorization is disabled,
+            // so check isEnabled on the stored groups explicitly.
+            val tabsModel = NeoPrefs.getInstance().drawerTabs
+            if (isApp && itemInfo.targetComponent != null && tabsModel.isEnabled &&
+                tabsModel.groups.any { it is DrawerTabs.CustomTab }
+            ) {
+                DrawerTabsPicker(activity, itemInfo, originalView)
+            } else {
+                null
+            }
+        }
+
         val CUSTOMIZE = SystemShortcut.Factory<NeoLauncher> { activity, itemInfo, originalView ->
             val prefs = NeoPrefs.getInstance()
             var customize: Customize? = null

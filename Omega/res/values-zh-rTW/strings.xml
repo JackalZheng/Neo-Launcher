@@ -640,4 +640,23 @@
     <plurals name="smartspace_hours">
         <item quantity="other">%d 小時</item>
     </plurals>
+    <string name="app_drawer_tabs_title">分類頁籤</string>
+    <string name="app_drawer_tabs_none">尚未建立自訂分類頁籤</string>
+    <string name="auto_categorize_title">自動分類</string>
+    <string name="auto_categorize_message">會將尚未分類的 App 歸入相符的分類頁籤，已手動分類的 App 不會被變更。</string>
+    <string name="auto_categorize_create_missing">自動建立缺少的分類頁籤</string>
+    <string name="auto_categorize_done">已自動分類 %1$d 個應用程式</string>
+    <string name="auto_categorize_done_new">已自動分類 %1$d 個應用程式，新建 %2$d 個頁籤</string>
+    <string name="auto_categorize_nothing">沒有需要分類的應用程式</string>
+    <string name="auto_cat_communication">通訊</string>
+    <string name="auto_cat_game">遊戲</string>
+    <string name="auto_cat_media">影音</string>
+    <string name="auto_cat_navigation">導航</string>
+    <string name="auto_cat_reading">閱讀</string>
+    <string name="auto_cat_finance">金融</string>
+    <string name="auto_cat_shopping">購物</string>
+    <string name="auto_cat_settings">設定</string>
+    <string name="auto_cat_tools">工具</string>
+    <string name="auto_cat_browser">瀏覽器</string>
+    <string name="auto_cat_health">健康</string>
 </resources>
