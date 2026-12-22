@@ -594,6 +594,49 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         return mIsSearching;
     }
 
+    /** tw4: the drawer tab model backing the page at {@code index}, or null. */
+    @Nullable
+    private com.neoapps.neolauncher.groups.category.DrawerTabs.Tab getDrawerTabAt(int index) {
+        com.neoapps.neolauncher.allapps.AllAppsTabs tabs = tabController.getTabs();
+        if (index < 0 || index >= tabs.getCount()) {
+            return null;
+        }
+        return tabs.get(index).getDrawerTab();
+    }
+
+    /**
+     * tw4: finds {@code drawerTab} in the (possibly rebuilt) tab list. If the tab no longer exists,
+     * falls back to the previous index clamped to the new tab count.
+     */
+    private int resolveTabIndex(
+            @Nullable com.neoapps.neolauncher.groups.category.DrawerTabs.Tab drawerTab,
+            int fallbackIndex) {
+        com.neoapps.neolauncher.allapps.AllAppsTabs tabs = tabController.getTabs();
+        int count = tabs.getCount();
+        if (count <= 0) {
+            return 0;
+        }
+        if (drawerTab != null) {
+            for (int i = 0; i < count; i++) {
+                if (tabs.get(i).getDrawerTab() == drawerTab) {
+                    return i;
+                }
+            }
+        }
+        return Utilities.boundToRange(fallbackIndex, 0, count - 1);
+    }
+
+    /** tw4: moves the tab strip highlight/indicator (and its horizontal scroll) to {@code pos}. */
+    private void syncTabStrip(com.neoapps.neolauncher.allapps.AllAppsTabItem tabStrip, int pos) {
+        int count = tabController.getTabsCount();
+        if (count <= 0) {
+            return;
+        }
+        pos = Utilities.boundToRange(pos, 0, count - 1);
+        tabStrip.setActiveMarker(pos);
+        tabStrip.setScroll(pos, Math.max(1, count - 1));
+    }
+
     public void onTabChanged(int pos) {
         pos = Utilities.boundToRange(pos, 0, tabController.getTabsCount() - 1);
         mHeader.setActiveRV(pos, isSearching());
@@ -647,6 +690,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
         }
         updateSearchResultsVisibility();
         int currentTab = mViewPager != null ? mViewPager.getNextPage() : 0;
+        // tw4: remember which tab (by its stable DrawerTabs.Tab object) is shown, so the rebuilt
+        // pager can go back to it instead of the first tab.
+        final com.neoapps.neolauncher.groups.category.DrawerTabs.Tab currentDrawerTab =
+                getDrawerTabAt(currentTab);
         if (showTabs == mUsingTabs && !force) {
             return;
         }
@@ -679,10 +726,34 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             tabController.setup(mViewPager);
             AllAppsTabItem tabStrip = findViewById(R.id.tabs);
             tabStrip.inflateButtons(tabController.getTabs());
-            if (currentTab == 0) {
-                tabStrip.setScroll(0, 1);
+            final int restoreTab = resolveTabIndex(currentDrawerTab, currentTab);
+            if (restoreTab > 0 && restoreTab < mViewPager.getChildCount()) {
+                // New pager starts at page 0; jump back without animation.
+                mViewPager.setCurrentPage(restoreTab);
             }
-            onTabChanged(currentTab);
+            syncTabStrip(tabStrip, restoreTab);
+            onTabChanged(restoreTab);
+            // The pager and strip get their final sizes in the next layout pass; re-apply then so
+            // the strip indicator and horizontal scroll end up on the restored tab.
+            final AllAppsPagedView restoredPager = mViewPager;
+            restoredPager.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int l, int t, int r, int b,
+                        int ol, int ot, int or, int ob) {
+                    v.removeOnLayoutChangeListener(this);
+                    if (mViewPager != restoredPager) {
+                        return;
+                    }
+                    if (restoreTab < restoredPager.getChildCount()
+                            && restoredPager.getNextPage() != restoreTab) {
+                        restoredPager.setCurrentPage(restoreTab);
+                    }
+                    AllAppsTabItem strip = findViewById(R.id.tabs);
+                    if (strip != null) {
+                        syncTabStrip(strip, restoredPager.getNextPage());
+                    }
+                }
+            });
 
             mainRecyclerView = (AllAppsRecyclerView) mViewPager.getChildAt(0);
             for (ActivityAllAppsContainerView<?>.AdapterHolder holder : mAH) {
