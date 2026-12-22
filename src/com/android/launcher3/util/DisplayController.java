@@ -362,6 +362,24 @@ public class DisplayController {
         if (DEBUG) {
             Log.d(TAG, "handleInfoChange - change: " + getChangeFlagsString(change));
         }
+        if (change != 0) {
+            // Not gated by DEBUG on purpose (Neo tw2): helps finding what triggers UI reloads.
+            FileLog.d(TAG, "calculateChange: " + getChangeFlagsString(change)
+                    + " density " + oldInfo.densityDpi + "->" + newInfo.densityDpi
+                    + ", fontScale " + oldInfo.fontScale + "->" + newInfo.fontScale
+                    + ", navMode " + oldInfo.getNavigationMode() + "->" + newInfo.getNavigationMode()
+                    + ", rotation " + oldInfo.rotation + "->" + newInfo.rotation
+                    + ", activeScreen " + !newInfo.normalizedDisplayInfo
+                    .equals(oldInfo.normalizedDisplayInfo)
+                    + ", supportedBounds " + oldInfo.supportedBounds.size() + "->"
+                    + newInfo.supportedBounds.size()
+                    + " equal=" + newInfo.supportedBounds.equals(oldInfo.supportedBounds)
+                    + ", perDisplayBoundsEqual="
+                    + newInfo.mPerDisplayBounds.equals(oldInfo.mPerDisplayBounds)
+                    + ", nightMode " + oldInfo.mIsNightModeActive + "->"
+                    + newInfo.mIsNightModeActive
+                    + ", screenSizeDp " + oldInfo.mScreenSizeDp + "->" + newInfo.mScreenSizeDp);
+        }
         return change;
     }
 

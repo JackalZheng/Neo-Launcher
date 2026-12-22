@@ -57,9 +57,11 @@ class AllAppsTabs(private val context: Context) : Iterable<AllAppsTabs.Tab> {
                 }
 
                 is DrawerTabs.CustomTab -> {
-                    if (it.hideFromAllApps.value()) {
-                        addedApps.addAll(it.contents.value())
-                    }
+                    // tw3: always hide apps that belong to any custom tab from the main
+                    // "Apps" tab, regardless of the per-tab "Hide from main tab" switch
+                    // (existing tabs may have it saved as false). Search is unaffected
+                    // because AlphabeticalAppsList skips the item filter while searching.
+                    addedApps.addAll(it.contents.value())
                     Tab(it.title, it.filter.matcher, drawerTab = it)
                 }
 

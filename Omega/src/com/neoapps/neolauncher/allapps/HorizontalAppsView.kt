@@ -57,6 +57,14 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
     private var isSetUp = false
     private var bottomInset = 0
 
+    // Coalesces the many triggers (store updates, insets, measure passes) into one rebuild so a
+    // layout <-> rebuild feedback loop cannot spin the main thread.
+    private var recalcPending = false
+    private val recalcRunnable = Runnable {
+        recalcPending = false
+        pagerAdapter?.recalculateAndUpdate()
+    }
+
     private val dotSize = Utilities.dpToPx(8f)
     private val dotMargin = Utilities.dpToPx(4f)
     private val paginationHeight = Utilities.dpToPx(40f)
@@ -80,6 +88,13 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
         bottomInset = getEffectiveBottomInset()
         updatePageIndicatorPosition()
         updatePagedViewPadding()
+        // Re-attached after a detach that released the pages: listen again and rebuild once.
+        val store = allAppsStore
+        if (isSetUp && storeListener == null && store != null) {
+            storeListener = AllAppsStore.OnUpdateListener { scheduleRecalculate() }
+            store.addUpdateListener(storeListener)
+            pagerAdapter?.recalculateAndUpdate(force = true)
+        }
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
@@ -114,9 +129,7 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
                 pagerAdapter?.let { adapter ->
                     if (adapter.columnCount != columns || adapter.rowCount != newRows) {
                         adapter.setGridDimensions(columns, newRows)
-                        post {
-                            adapter.recalculateAndUpdate()
-                        }
+                        scheduleRecalculate()
                     }
                 }
             }
@@ -176,6 +189,13 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
         updatePageIndicatorPosition()
         updatePagedViewPadding()
 
+        // setup() can run again on the same view; drop the previous adapter/listener first so
+        // they don't keep rebuilding (and stay registered on the store) in the background.
+        removeCallbacks(recalcRunnable)
+        recalcPending = false
+        storeListener?.let { allAppsStore?.removeUpdateListener(it) }
+        pagerAdapter?.release()
+
         pagerAdapter = AllAppViewPagerAdapter(context, store, searchAdapterProvider)
 
         val columns = dp.numShownAllAppsColumns
@@ -200,14 +220,18 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
         }
 
         storeListener = AllAppsStore.OnUpdateListener {
-            post {
-                pagerAdapter?.recalculateAndUpdate()
-            }
+            scheduleRecalculate()
         }
         store.addUpdateListener(storeListener)
 
         isSetUp = true
         pagerAdapter?.recalculateAndUpdate()
+    }
+
+    private fun scheduleRecalculate() {
+        if (recalcPending) return
+        recalcPending = true
+        postDelayed(recalcRunnable, RECALC_DELAY_MS)
     }
 
     fun setPredictedApps(apps: List<ItemInfo>) {
@@ -334,9 +358,7 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
                 pagerAdapter?.let { adapter ->
                     if (adapter.columnCount != columns || adapter.rowCount != newRows) {
                         adapter.setGridDimensions(columns, newRows)
-                        post {
-                            adapter.recalculateAndUpdate()
-                        }
+                        scheduleRecalculate()
                     }
                 }
             }
@@ -345,7 +367,17 @@ class HorizontalAppsView(context: Context, attrs: AttributeSet) : FrameLayout(co
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        removeCallbacks(recalcRunnable)
+        recalcPending = false
         storeListener?.let { allAppsStore?.removeUpdateListener(it) }
         storeListener = null
+        // ActivityAllAppsContainerView replaces this view on every forced rebind. Without this the
+        // detached view's page lists stay registered on the store forever and keep being rebuilt
+        // on every AllAppsStore#setApps().
+        pagerAdapter?.release()
+    }
+
+    companion object {
+        private const val RECALC_DELAY_MS = 100L
     }
 }

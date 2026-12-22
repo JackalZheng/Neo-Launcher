@@ -32,6 +32,7 @@ import com.google.android.libraries.launcherclient.LauncherClientCallbacks
 import com.google.android.libraries.launcherclient.StaticInteger
 import com.neoapps.neolauncher.preferences.NeoPrefs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -45,21 +46,33 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
     private var flagsChanged = false
     private var flags = 0
     private var feedEnabled = false
+    private var lastProvider = ""
     private val prefs = NeoPrefs.getInstance()
     private var job: Job? = null
 
     init {
-        job = prefs.feedProvider.flow()
-            .onEach {
-                setEnableFeed(prefs.feedProvider.getValue())
-            }
-            .launchIn(launcher.lifecycleScope)
-
+        // Read the stored enable flag before constructing the client so the
+        // overlay attaches with the feed bit set on the first connect.
+        feedEnabled = prefs.feedProvider.getValue()
+        lastProvider = prefs.feedProvider.getStringValue()
         launcherClient = LauncherClient(
             launcher, this, StaticInteger(
                 (if (feedEnabled) 1 else 0) or 2 or 4 or 8
             )
         )
+
+        // Reconnect when either the enable toggle or the provider package changes.
+        job = combine(
+            prefs.feedProvider.flow(),
+            prefs.feedProvider.getStringFlow()
+        ) { enabled, provider -> enabled to provider }
+            .onEach { (enabled, provider) ->
+                if (enabled != feedEnabled || provider != lastProvider) {
+                    lastProvider = provider
+                    setEnableFeed(enabled)
+                }
+            }
+            .launchIn(launcher.lifecycleScope)
     }
 
     fun reconnect() {
@@ -81,35 +94,40 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
     }
 
     override fun onDetachedFromWindow() {
-        launcherClient!!.onDetachedFromWindow()
+        launcherClient?.onDetachedFromWindow()
     }
 
+    // Lifecycle callbacks only record the activity state in LauncherClient. The service connection
+    // is established after the first frame (see LauncherClient#scheduleConnect) and the recorded
+    // state is delivered to the overlay by LauncherClient#exchangeConfig once the connection
+    // (including the Pixel Bridge IBridge handshake) has completed, so nothing here blocks on a
+    // binder call while the launcher is returning to the foreground.
     override fun onActivityStarted() {
-        launcherClient!!.onStart()
+        launcherClient?.onStart()
     }
 
     override fun onActivityResumed() {
-        launcherClient!!.onResume()
+        launcherClient?.onResume()
     }
 
     override fun onActivityPaused() {
-        launcherClient!!.onPause()
+        launcherClient?.onPause()
     }
 
     override fun onActivityStopped() {
-        launcherClient!!.onStop()
+        launcherClient?.onStop()
     }
 
     override fun openOverlay() {
-        launcherClient!!.showOverlay(true)
+        launcherClient?.takeIf { it.isConnected }?.showOverlay(true)
     }
 
     override fun hideOverlay(animate: Boolean) {
-        launcherClient!!.hideOverlay(animate)
+        launcherClient?.takeIf { it.isConnected }?.hideOverlay(animate)
     }
 
     override fun hideOverlay(duration: Int) {
-        launcherClient!!.hideOverlay(duration)
+        launcherClient?.takeIf { it.isConnected }?.hideOverlay(duration)
     }
 
 
@@ -121,6 +139,8 @@ class OverlayCallbackImpl(val launcher: Launcher) : LauncherOverlayTouchProxy,
         if (ev == null) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // A swipe is a user action: connect right away (bypasses the post-frame delay and
+                // the reconnect backoff) if the overlay is not connected yet.
                 if (launcherClient != null && !launcherClient!!.isConnected) {
                     launcherClient?.reconnect()
                 }

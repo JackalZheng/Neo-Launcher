@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neo Launcher：res/values 中缺少台灣繁中翻譯的字串（2026-11 補齊） -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="widget_settings">設定</string>
+    <string name="paginate_left">向左翻頁</string>
+    <string name="paginate_right">向右翻頁</string>
+    <string name="folder_name_format_exact_with_dot">資料夾：<xliff:g id="name" example="Games">%1$s</xliff:g>，<xliff:g id="size" example="2">%2$d</xliff:g> 個項目，有新通知</string>
+    <string name="folder_name_format_overflow_with_dot">資料夾：<xliff:g id="name" example="Games">%1$s</xliff:g>，<xliff:g id="size" example="2">%2$d</xliff:g> 個以上的項目，有新通知</string>
+    <string name="ps_app_label_override">新增</string>
+    <string name="circle_shape_title">圓形</string>
+    <string name="square_shape_title">方形</string>
+    <string name="four_sided_cookie_shape_title">四瓣餅乾形</string>
+    <string name="seven_sided_cookie_shape_title">七瓣餅乾形</string>
+    <string name="arch_shape_title">拱形</string>
+    <string name="sharp_square_shape_title">直角方形</string>
+    <string name="rounded_square_shape_title">圓角方形</string>
+    <string name="squircle_shape_title">超橢圓形（Squircle）</string>
+    <string name="sammy_shape_title">Samsung</string>
+    <string name="teardrop_shape_title">水滴形</string>
+    <string name="cylinder_shape_title">圓柱形</string>
+    <string name="cupertino_shape_title">iOS（Cupertino）</string>
+    <string name="hexagon_shape_title">六邊形</string>
+    <string name="octagon_shape_title">八邊形</string>
+    <string name="egg_shape_title">蛋形</string>
+</resources>

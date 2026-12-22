@@ -69,6 +69,8 @@ import com.neoapps.neolauncher.groups.AppGroups
 import com.neoapps.neolauncher.groups.AppGroupsManager
 import com.neoapps.neolauncher.groups.category.DrawerTabs
 import com.neoapps.neolauncher.groups.category.FlowerpotTabs
+import androidx.compose.material3.OutlinedButton
+import com.neoapps.neolauncher.groups.ui.AutoCategorizeDialog
 import com.neoapps.neolauncher.groups.ui.CreateGroupBottomSheet
 import com.neoapps.neolauncher.groups.ui.EditGroupBottomSheet
 import com.neoapps.neolauncher.groups.ui.GroupItem
@@ -97,6 +99,7 @@ fun AppCategoriesPage() {
     val hasWorkApps = Config.hasWorkApps(LocalContext.current)
 
     val openDialog = remember { mutableStateOf(false) }
+    val openAutoCategorize = remember { mutableStateOf(false) }
     var dialogPref by remember { mutableStateOf<Any?>(null) }
 
     val selectedCategorizationKey by manager.categorizationType.getState()
@@ -105,6 +108,10 @@ fun AppCategoriesPage() {
         mutableStateListOf(*loadAppGroups(manager, hasWorkApps))
     }
     val groupsLastIndex = groups.lastIndex
+    // tw3: groups the user removed on this page, so dispose doesn't resurrect them
+    val removedGroups = remember(selectedCategorizationKey) {
+        mutableStateListOf<AppGroups.Group>()
+    }
 
     val (openedOption, onOptionOpen) = remember(
         manager.getCurrentCategory(),
@@ -235,6 +242,17 @@ fun AppCategoriesPage() {
                     0, 1
                 )
 
+                if (selectedCategorizationKey == AppGroupsManager.Category.TAB.key ||
+                    selectedCategorizationKey == AppGroupsManager.Category.FLOWERPOT.key
+                ) {
+                    OutlinedButton(
+                        onClick = { openAutoCategorize.value = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = stringResource(id = R.string.auto_categorize_title))
+                    }
+                }
+
                 Text(
                     text = stringResource(id = R.string.pref_app_groups_edit_tip),
                     style = MaterialTheme.typography.titleSmall,
@@ -293,6 +311,7 @@ fun AppCategoriesPage() {
                                     }
                                 },
                                 onRemoveClick = {
+                                    removedGroups.add(item)
                                     groups.remove(item)
                                 },
                             )
@@ -301,6 +320,13 @@ fun AppCategoriesPage() {
                 }
 
 
+            }
+
+            if (openAutoCategorize.value) {
+                AutoCategorizeDialog(open = openAutoCategorize) {
+                    groups.clear()
+                    groups.addAll(loadAppGroups(manager, hasWorkApps))
+                }
             }
 
             if (openDialog.value) {
@@ -319,19 +345,33 @@ fun AppCategoriesPage() {
 
         DisposableEffect(Unit) {
             onDispose {
-                saveGroupPositions(manager, groups)
+                saveGroupPositions(manager, groups, removedGroups)
             }
         }
     }
 }
 
-fun saveGroupPositions(manager: AppGroupsManager, groups: List<AppGroups.Group>) {
+fun saveGroupPositions(
+    manager: AppGroupsManager,
+    groups: List<AppGroups.Group>,
+    removedGroups: List<AppGroups.Group> = emptyList(),
+) {
     when (manager.categorizationType.getValue()) {
         AppGroupsManager.Category.TAB.key,
         AppGroupsManager.Category.FLOWERPOT.key,
             -> {
-            manager.drawerTabs.setGroups(groups as List<DrawerTabs.Tab>)
-            manager.drawerTabs.saveToJson()
+            val model = manager.drawerTabs
+            // tw3: this page's list is a snapshot. If tabs were added to the model after the
+            // snapshot was taken (e.g. auto-categorize created tabs and the page was left before
+            // the list refreshed), keep them instead of overwriting the model with the old list.
+            val merged = ArrayList<AppGroups.Group>(groups)
+            model.groups.forEach { g ->
+                val isTab = g is DrawerTabs.CustomTab || g is FlowerpotTabs.FlowerpotTab
+                if (isTab && g !in merged && g !in removedGroups) merged.add(g)
+            }
+            @Suppress("UNCHECKED_CAST")
+            model.setGroups(merged as List<DrawerTabs.Tab>)
+            model.saveToJson()
         }
     }
 }

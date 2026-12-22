@@ -30,7 +30,7 @@ allprojects {
 
             defaultConfig {
                 minSdk = 26
-                targetSdk = 37
+                targetSdk = 35
                 multiDexEnabled = true
                 vectorDrawables.useSupportLibrary = true
             }
@@ -82,12 +82,12 @@ extensions.configure<ApplicationExtension> {
 
     defaultConfig {
         minSdk = 30
-        targetSdk = 37
+        targetSdk = 35
         applicationId = "com.saggitt.omega"
         javaCompileOptions.annotationProcessorOptions.arguments["dagger.hilt.disableModulesHaveInstallInCheck"] =
             "true"
-        versionName = "1.1.0-beta01"
-        versionCode = 1100
+        versionName = "1.1.0-beta01-tw4"
+        versionCode = 1104
         buildConfigField("String", "BUILD_DATE", "\"${getBuildDate()}\"")
         buildConfigField("boolean", "ENABLE_AUTO_INSTALLS_LAYOUT", "false")
         buildConfigField("boolean", "IS_DEBUG_DEVICE", "false")
@@ -121,12 +121,18 @@ extensions.configure<ApplicationExtension> {
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
         create("primary") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
@@ -143,6 +149,8 @@ extensions.configure<ApplicationExtension> {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("primary")
         }
         all {
             isCrunchPngs = false
