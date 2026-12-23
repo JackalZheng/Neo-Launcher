@@ -702,6 +702,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void dispatchDeviceProfileChanged() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         super.dispatchDeviceProfileChanged();
         mOverlayManager.onDeviceProvideChanged();
     }
@@ -709,6 +713,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onEnterAnimationComplete() {
         super.onEnterAnimationComplete();
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         mRotationHelper.setCurrentTransitionRequest(REQUEST_NONE);
     }
 
@@ -730,6 +738,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void onIdpChanged(boolean modelPropertiesChanged) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         boolean fromDisplayChange = mDeviceProfile.inv.isLastConfigChangeFromDisplay();
         if (!modelPropertiesChanged && !hasBeenResumed()) {
             mIdpChangePending = true;
@@ -778,6 +790,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onHandleConfigurationChanged() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         Trace.beginSection("Launcher#onHandleconfigurationChanged");
         try {
             if (!initDeviceProfile(mDeviceProfile.inv)) {
@@ -1031,6 +1047,11 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onActivityResult(
             final int requestCode, final int resultCode, final Intent data) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
         mPendingActivityRequestCode = -1;
         handleActivityResult(requestCode, resultCode, data);
     }
@@ -1095,6 +1116,10 @@ public class Launcher extends StatefulActivity<LauncherState>
         // tw5: redirected instances still run StatefulActivity.onStop via super, which is made
         // null-safe there for an uninitialized drag layer / state manager.
         super.onStop();
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         if (mDeferOverlayCallbacks) {
             checkIfOverlayStillDeferred();
         } else {
@@ -1127,6 +1152,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     @CallSuper
     protected void onDeferredResumed() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         logStopAndResume(true /* isResume */);
 
         // Process any items that were added while Launcher was away.
@@ -2235,6 +2264,11 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void onBackPressed() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onBackPressed();
+            return;
+        }
         if (mWorkspace != null && mWorkspace.isOverlayShown()) {
             mOverlayManager.hideOverlay(true);
             return;
@@ -2661,6 +2695,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void dump(String prefix, FileDescriptor fd, PrintWriter writer, String[] args) {
         super.dump(prefix, fd, writer, args);
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
 
         if (args.length > 0 && TextUtils.equals(args[0], "--all")) {
             writer.println(prefix + "Workspace Items");
@@ -2745,6 +2783,11 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onProvideKeyboardShortcuts(
             List<KeyboardShortcutGroup> data, Menu menu, int deviceId) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onProvideKeyboardShortcuts(data, menu, deviceId);
+            return;
+        }
         mKeyboardShortcutsDelegate.onProvideKeyboardShortcuts(data, menu, deviceId);
         super.onProvideKeyboardShortcuts(data, menu, deviceId);
     }
@@ -2756,6 +2799,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyShortcut(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyShortcut(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyShortcut(keyCode, event);
         return result != null ? result : super.onKeyShortcut(keyCode, event);
     }
@@ -2767,6 +2814,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyDown(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyDown(keyCode, event);
         return result != null ? result : super.onKeyDown(keyCode, event);
     }
@@ -2778,6 +2829,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyUp(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyUp(keyCode, event);
         return result != null ? result : super.onKeyUp(keyCode, event);
     }

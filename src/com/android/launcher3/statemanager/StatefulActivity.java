@@ -196,6 +196,11 @@ public abstract class StatefulActivity<STATE_TYPE extends BaseState<STATE_TYPE>>
      * situations that configuration might change.
      */
     public void handleConfigurationChanged(Configuration newConfig) {
+        if (mOldConfig == null) {
+            // tw8: activity finished during onCreate before initialization
+            // (redirected duplicate NeoLauncher instance).
+            return;
+        }
         int diff = newConfig.diff(mOldConfig);
         int rotation = WindowManagerProxy.INSTANCE.get(this).getRotation(this);
         if ((diff & (CONFIG_ORIENTATION | CONFIG_SCREEN_SIZE)) != 0
