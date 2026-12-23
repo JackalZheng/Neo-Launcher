@@ -511,7 +511,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
             return false;
         }
 
-        int horizontalInset = (int) Math.ceil(cl.getUnusedHorizontalSpace() / 2f);
+        int horizontalInset = (int) Math.ceil(
+                Math.max(0, cl.getUnusedHorizontalSpace()) / 2f);
         rect.left -= cl.getPaddingLeft() + horizontalInset;
         rect.right += cl.getPaddingRight() + horizontalInset;
         return true;

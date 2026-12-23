@@ -725,16 +725,34 @@ public class Launcher extends StatefulActivity<LauncherState>
      * layout signature is still the one that was last applied (Neo tw2).
      */
     private boolean mIdpChangePending = false;
+    private boolean mIdpChangeForceRebuild = false;
     private List<Object> mAppliedLayoutSignature = Collections.emptyList();
 
     @Override
     public void onIdpChanged(boolean modelPropertiesChanged) {
+        boolean fromDisplayChange = mDeviceProfile.inv.isLastConfigChangeFromDisplay();
         if (!modelPropertiesChanged && !hasBeenResumed()) {
             mIdpChangePending = true;
-            FileLog.d(TAG, "onIdpChanged: not resumed, deferring UI rebuild to onResume");
+            if (!fromDisplayChange) {
+                mIdpChangeForceRebuild = true;
+            }
+            FileLog.d(TAG, "onIdpChanged: not resumed, deferring UI rebuild to onResume"
+                    + " (fromDisplayChange=" + fromDisplayChange + ")");
             return;
         }
+        if (!modelPropertiesChanged && fromDisplayChange) {
+            DeviceProfile nextDp = mDeviceProfile.inv.getDeviceProfile(this);
+            List<Object> current = mDeviceProfile.inv.computeProfileSignature(nextDp);
+            if (current.equals(mAppliedLayoutSignature)) {
+                mIdpChangePending = false;
+                mIdpChangeForceRebuild = false;
+                FileLog.d(TAG, "onIdpChanged: active profile unchanged on display change,"
+                        + " skipping rebuild");
+                return;
+            }
+        }
         mIdpChangePending = false;
+        mIdpChangeForceRebuild = false;
         onHandleConfigurationChanged();
     }
 
@@ -742,13 +760,19 @@ public class Launcher extends StatefulActivity<LauncherState>
         if (!mIdpChangePending) {
             return;
         }
+        boolean forceRebuild = mIdpChangeForceRebuild;
         mIdpChangePending = false;
-        List<Object> current = mDeviceProfile.inv.getLayoutSignature();
-        if (current.equals(mAppliedLayoutSignature)) {
-            FileLog.d(TAG, "applyPendingIdpChange: layout unchanged, skipping rebuild");
-            return;
+        mIdpChangeForceRebuild = false;
+        if (!forceRebuild) {
+            DeviceProfile nextDp = mDeviceProfile.inv.getDeviceProfile(this);
+            List<Object> current = mDeviceProfile.inv.computeProfileSignature(nextDp);
+            if (current.equals(mAppliedLayoutSignature)) {
+                FileLog.d(TAG, "applyPendingIdpChange: active profile unchanged, skipping rebuild");
+                return;
+            }
         }
-        FileLog.d(TAG, "applyPendingIdpChange: layout changed, rebuilding");
+        FileLog.d(TAG, "applyPendingIdpChange: layout changed, rebuilding"
+                + " (force=" + forceRebuild + ")");
         onHandleConfigurationChanged();
     }
 
@@ -806,7 +830,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
 
         mDeviceProfile = deviceProfile;
-        mAppliedLayoutSignature = deviceProfile.inv.getLayoutSignature();
+        mAppliedLayoutSignature = deviceProfile.inv.computeProfileSignature(deviceProfile);
         if (refactorTaskbarUiState()) {
             mLauncherUiState.setDeviceProfile(deviceProfile);
         }

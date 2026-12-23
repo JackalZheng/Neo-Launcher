@@ -86,8 +86,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.saggitt.omega"
         javaCompileOptions.annotationProcessorOptions.arguments["dagger.hilt.disableModulesHaveInstallInCheck"] =
             "true"
-        versionName = "1.1.0-beta01-tw6"
-        versionCode = 1106
+        versionName = "1.1.0-beta01-tw7"
+        versionCode = 1107
         buildConfigField("String", "BUILD_DATE", "\"${getBuildDate()}\"")
         buildConfigField("boolean", "ENABLE_AUTO_INSTALLS_LAYOUT", "false")
         buildConfigField("boolean", "IS_DEBUG_DEVICE", "false")

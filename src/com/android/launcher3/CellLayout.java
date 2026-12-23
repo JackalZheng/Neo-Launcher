@@ -1021,16 +1021,21 @@ public class CellLayout extends ViewGroup {
             throw new RuntimeException("CellLayout cannot have UNSPECIFIED dimensions");
         }
 
+        // tw7: set our measured dimension before measuring children when not using fixed size,
+        // so full-width widget measurement can query getUnusedHorizontalSpace() accurately on
+        // the first measure pass of a freshly bound CellLayout instead of seeing measuredWidth=0.
+        if (!(mFixedWidth > 0 && mFixedHeight > 0)) {
+            setMeasuredDimension(widthSize, heightSize);
+        }
+
         mShortcutsAndWidgets.measure(
                 MeasureSpec.makeMeasureSpec(newWidth, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(newHeight, MeasureSpec.EXACTLY));
 
-        int maxWidth = mShortcutsAndWidgets.getMeasuredWidth();
-        int maxHeight = mShortcutsAndWidgets.getMeasuredHeight();
         if (mFixedWidth > 0 && mFixedHeight > 0) {
+            int maxWidth = mShortcutsAndWidgets.getMeasuredWidth();
+            int maxHeight = mShortcutsAndWidgets.getMeasuredHeight();
             setMeasuredDimension(maxWidth, maxHeight);
-        } else {
-            setMeasuredDimension(widthSize, heightSize);
         }
     }
 
@@ -1062,8 +1067,12 @@ public class CellLayout extends ViewGroup {
      * width in {@link deviceprofile#calculateCellWidth(int, int, int)}.
      */
     public int getUnusedHorizontalSpace() {
-        return getMeasuredWidth() - getPaddingLeft() - getPaddingRight() - (mCountX * mCellWidth)
-                - ((mCountX - 1) * mBorderSpace.x);
+        int measuredWidth = getMeasuredWidth();
+        if (measuredWidth <= 0) {
+            return 0;
+        }
+        return Math.max(0, measuredWidth - getPaddingLeft() - getPaddingRight()
+                - (mCountX * mCellWidth) - ((mCountX - 1) * mBorderSpace.x));
     }
 
     @Override
