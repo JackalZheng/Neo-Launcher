@@ -442,6 +442,12 @@ public class Launcher extends StatefulActivity<LauncherState>
         mStartupLatencyLogger.logStart(LAUNCHER_LATENCY_STARTUP_ACTIVITY_ON_CREATE);
 
         super.onCreate(savedInstanceState);
+        // tw5: a MAIN/LAUNCHER (non-HOME) launch creates a second NeoLauncher instance in a
+        // standard task next to the home task. Redirect it to the HOME task and finish before
+        // binding LauncherModel / AppWidgetHost, so the two instances cannot fight over them.
+        if (redirectNonHomeLauncherLaunch()) {
+            return;
+        }
         mWallpaperThemeManager = new WallpaperThemeManager(this);
 
         LauncherAppState app = LauncherAppState.getInstance(this);
@@ -548,6 +554,43 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
         mStartupLatencyLogger.logEnd(LAUNCHER_LATENCY_STARTUP_ACTIVITY_ON_CREATE);
         TestEventEmitter.sendEvent(TestEvent.LAUNCHER_ON_CREATE);
+    }
+
+    /**
+     * tw5: true if this instance was a non-HOME MAIN/LAUNCHER launch that has been redirected to
+     * the HOME task and finished during {@link #onCreate}. Such an instance never initialized the
+     * launcher UI, model callbacks or widget holder, so later lifecycle callbacks must not touch
+     * them.
+     */
+    private boolean mRedirectedNonHomeLaunch;
+
+    private boolean redirectNonHomeLauncherLaunch() {
+        final Intent intent = getIntent();
+        if (intent == null
+                || !Intent.ACTION_MAIN.equals(intent.getAction())
+                || !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                || intent.hasCategory(Intent.CATEGORY_HOME)) {
+            return false;
+        }
+        mRedirectedNonHomeLaunch = true;
+        Log.i(TAG, "tw5: non-HOME MAIN/LAUNCHER launch, redirecting to HOME task: " + intent);
+        final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .setPackage(getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(homeIntent);
+        } catch (RuntimeException e) {
+            // Never crash here; simply drop this duplicate instance.
+            Log.w(TAG, "tw5: failed to redirect to HOME", e);
+        }
+        finish();
+        return true;
+    }
+
+    /** tw5: see {@link #mRedirectedNonHomeLaunch}. */
+    protected boolean isRedirectedNonHomeLaunch() {
+        return mRedirectedNonHomeLaunch;
     }
 
     protected ModelCallbacks createModelCallbacks() {
@@ -659,6 +702,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void dispatchDeviceProfileChanged() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         super.dispatchDeviceProfileChanged();
         mOverlayManager.onDeviceProvideChanged();
     }
@@ -666,6 +713,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onEnterAnimationComplete() {
         super.onEnterAnimationComplete();
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         mRotationHelper.setCurrentTransitionRequest(REQUEST_NONE);
     }
 
@@ -682,16 +733,38 @@ public class Launcher extends StatefulActivity<LauncherState>
      * layout signature is still the one that was last applied (Neo tw2).
      */
     private boolean mIdpChangePending = false;
+    private boolean mIdpChangeForceRebuild = false;
     private List<Object> mAppliedLayoutSignature = Collections.emptyList();
 
     @Override
     public void onIdpChanged(boolean modelPropertiesChanged) {
-        if (!modelPropertiesChanged && !hasBeenResumed()) {
-            mIdpChangePending = true;
-            FileLog.d(TAG, "onIdpChanged: not resumed, deferring UI rebuild to onResume");
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
             return;
         }
+        boolean fromDisplayChange = mDeviceProfile.inv.isLastConfigChangeFromDisplay();
+        if (!modelPropertiesChanged && !hasBeenResumed()) {
+            mIdpChangePending = true;
+            if (!fromDisplayChange) {
+                mIdpChangeForceRebuild = true;
+            }
+            FileLog.d(TAG, "onIdpChanged: not resumed, deferring UI rebuild to onResume"
+                    + " (fromDisplayChange=" + fromDisplayChange + ")");
+            return;
+        }
+        if (!modelPropertiesChanged && fromDisplayChange) {
+            DeviceProfile nextDp = mDeviceProfile.inv.getDeviceProfile(this);
+            List<Object> current = mDeviceProfile.inv.computeProfileSignature(nextDp);
+            if (current.equals(mAppliedLayoutSignature)) {
+                mIdpChangePending = false;
+                mIdpChangeForceRebuild = false;
+                FileLog.d(TAG, "onIdpChanged: active profile unchanged on display change,"
+                        + " skipping rebuild");
+                return;
+            }
+        }
         mIdpChangePending = false;
+        mIdpChangeForceRebuild = false;
         onHandleConfigurationChanged();
     }
 
@@ -699,18 +772,28 @@ public class Launcher extends StatefulActivity<LauncherState>
         if (!mIdpChangePending) {
             return;
         }
+        boolean forceRebuild = mIdpChangeForceRebuild;
         mIdpChangePending = false;
-        List<Object> current = mDeviceProfile.inv.getLayoutSignature();
-        if (current.equals(mAppliedLayoutSignature)) {
-            FileLog.d(TAG, "applyPendingIdpChange: layout unchanged, skipping rebuild");
-            return;
+        mIdpChangeForceRebuild = false;
+        if (!forceRebuild) {
+            DeviceProfile nextDp = mDeviceProfile.inv.getDeviceProfile(this);
+            List<Object> current = mDeviceProfile.inv.computeProfileSignature(nextDp);
+            if (current.equals(mAppliedLayoutSignature)) {
+                FileLog.d(TAG, "applyPendingIdpChange: active profile unchanged, skipping rebuild");
+                return;
+            }
         }
-        FileLog.d(TAG, "applyPendingIdpChange: layout changed, rebuilding");
+        FileLog.d(TAG, "applyPendingIdpChange: layout changed, rebuilding"
+                + " (force=" + forceRebuild + ")");
         onHandleConfigurationChanged();
     }
 
     @Override
     protected void onHandleConfigurationChanged() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         Trace.beginSection("Launcher#onHandleconfigurationChanged");
         try {
             if (!initDeviceProfile(mDeviceProfile.inv)) {
@@ -763,7 +846,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
 
         mDeviceProfile = deviceProfile;
-        mAppliedLayoutSignature = deviceProfile.inv.getLayoutSignature();
+        mAppliedLayoutSignature = deviceProfile.inv.computeProfileSignature(deviceProfile);
         if (refactorTaskbarUiState()) {
             mLauncherUiState.setDeviceProfile(deviceProfile);
         }
@@ -964,6 +1047,11 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onActivityResult(
             final int requestCode, final int resultCode, final Intent data) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
         mPendingActivityRequestCode = -1;
         handleActivityResult(requestCode, resultCode, data);
     }
@@ -1025,7 +1113,13 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onStop() {
+        // tw5: redirected instances still run StatefulActivity.onStop via super, which is made
+        // null-safe there for an uninitialized drag layer / state manager.
         super.onStop();
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         if (mDeferOverlayCallbacks) {
             checkIfOverlayStillDeferred();
         } else {
@@ -1041,6 +1135,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onStart() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onStart();
+            return;
+        }
         TraceHelper.INSTANCE.beginSection(ON_START_EVT);
         super.onStart();
         if (!mDeferOverlayCallbacks) {
@@ -1054,6 +1152,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     @CallSuper
     protected void onDeferredResumed() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
         logStopAndResume(true /* isResume */);
 
         // Process any items that were added while Launcher was away.
@@ -1236,6 +1338,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onResume() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onResume();
+            return;
+        }
         TraceHelper.INSTANCE.beginSection(ON_RESUME_EVT);
         super.onResume();
         applyPendingIdpChange();
@@ -1252,6 +1358,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onPause() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onPause();
+            return;
+        }
         // Ensure that items added to Launcher are queued until Launcher returns
         ItemInstallQueue.INSTANCE.get(this).pauseModelPush(FLAG_ACTIVITY_PAUSED);
 
@@ -1554,12 +1664,18 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mOverlayManager.onAttachedToWindow();
     }
 
     @Override
     public void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mOverlayManager.onDetachedFromWindow();
         closeContextMenu();
     }
@@ -1573,6 +1689,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onNewIntent(Intent intent) {
+        if (mRedirectedNonHomeLaunch) {
+            super.onNewIntent(intent);
+            return;
+        }
         if (Utilities.isRunningInTestHarness()) {
             Log.d(TestProtocol.PERMANENT_DIAG_TAG, "Launcher.onNewIntent: " + intent);
         }
@@ -1725,6 +1845,9 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onRestoreInstanceState(Bundle state) {
         super.onRestoreInstanceState(state);
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         IntSet synchronouslyBoundPages = mModelCallbacks.getSynchronouslyBoundPages();
         if (synchronouslyBoundPages != null) {
             synchronouslyBoundPages.forEach(screenId -> {
@@ -1738,6 +1861,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        if (mRedirectedNonHomeLaunch) {
+            super.onSaveInstanceState(outState);
+            return;
+        }
         outState.putIntArray(RUNTIME_STATE_CURRENT_SCREEN_IDS,
                 mWorkspace.getCurrentPageScreenIds().getArray().toArray());
         outState.putInt(RUNTIME_STATE, mStateManager.getState().ordinal);
@@ -1773,6 +1900,9 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         ACTIVITY_TRACKER.onContextDestroyed(this);
 
         SettingsCache.INSTANCE.get(this).unregister(TOUCHPAD_NATURAL_SCROLLING,
@@ -2134,6 +2264,11 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void onBackPressed() {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onBackPressed();
+            return;
+        }
         if (mWorkspace != null && mWorkspace.isOverlayShown()) {
             mOverlayManager.hideOverlay(true);
             return;
@@ -2560,6 +2695,10 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void dump(String prefix, FileDescriptor fd, PrintWriter writer, String[] args) {
         super.dump(prefix, fd, writer, args);
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return;
+        }
 
         if (args.length > 0 && TextUtils.equals(args[0], "--all")) {
             writer.println(prefix + "Workspace Items");
@@ -2644,6 +2783,11 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onProvideKeyboardShortcuts(
             List<KeyboardShortcutGroup> data, Menu menu, int deviceId) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            super.onProvideKeyboardShortcuts(data, menu, deviceId);
+            return;
+        }
         mKeyboardShortcutsDelegate.onProvideKeyboardShortcuts(data, menu, deviceId);
         super.onProvideKeyboardShortcuts(data, menu, deviceId);
     }
@@ -2655,6 +2799,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyShortcut(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyShortcut(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyShortcut(keyCode, event);
         return result != null ? result : super.onKeyShortcut(keyCode, event);
     }
@@ -2666,6 +2814,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyDown(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyDown(keyCode, event);
         return result != null ? result : super.onKeyDown(keyCode, event);
     }
@@ -2677,6 +2829,10 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (mRedirectedNonHomeLaunch) {
+            // tw8: redirected duplicate instance; launcher UI/model never initialized.
+            return super.onKeyUp(keyCode, event);
+        }
         Boolean result = mKeyboardShortcutsDelegate.onKeyUp(keyCode, event);
         return result != null ? result : super.onKeyUp(keyCode, event);
     }
@@ -3147,6 +3303,9 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void onTopResumedActivityChanged(boolean isResumed) {
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mIsTopResumedActivity = isResumed;
         mLauncherUiState.setIsTopResumedActivity(isResumed);
     }

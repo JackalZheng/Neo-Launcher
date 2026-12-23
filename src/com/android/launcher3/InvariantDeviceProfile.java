@@ -345,10 +345,47 @@ public class InvariantDeviceProfile {
      * out not to change anything (Neo tw2).
      */
     private List<Object> mLayoutSignature = Collections.emptyList();
+    private boolean mLastConfigChangeFromDisplay = false;
 
     /** Returns the layout signature of the grid/device profiles that are currently active. */
     public List<Object> getLayoutSignature() {
         return mLayoutSignature;
+    }
+
+    /** Returns true if the most recent {@link #onConfigChanged} came from a display change. */
+    public boolean isLastConfigChangeFromDisplay() {
+        return mLastConfigChangeFromDisplay;
+    }
+
+    /**
+     * Snapshot of everything that drives a single {@link DeviceProfile}'s visible layout (Neo tw7).
+     * Comparing only the active profile avoids orientation-specific inset jitter on unused profiles
+     * (e.g. landscape apps on a portrait-only phone) forcing a full workspace rebind.
+     */
+    public List<Object> computeProfileSignature(@Nullable DeviceProfile dp) {
+        ArrayList<Object> sig = new ArrayList<>();
+        sig.add(Arrays.asList(toModelState()));
+        sig.add(numShownHotseatIcons);
+        sig.add(numFolderRows);
+        sig.add(numFolderColumns);
+        sig.add(numAllAppsColumns);
+        sig.add(isFixedLandscape);
+        sig.add(enableTwoLinesInAllApps);
+        sig.add(gridType);
+        if (dp != null) {
+            sig.add(dp.getDeviceProperties());
+            sig.add(new Rect(dp.getInsets()));
+            sig.add(dp.getWorkspaceIconProfile());
+            sig.add(dp.getAllAppsProfile());
+            sig.add(dp.getHotseatProfile());
+            sig.add(dp.getOverviewProfile());
+            sig.add(dp.numShownHotseatIcons);
+            sig.add(dp.hotseatBarSizePx);
+            sig.add(dp.allAppsShiftRange);
+            sig.add(dp.numShownAllAppsColumns);
+            sig.add(dp.folderIconSizePx);
+        }
+        return sig;
     }
 
     private List<Object> computeLayoutSignature() {
@@ -645,6 +682,7 @@ public class InvariantDeviceProfile {
                 + (modelPropsChanged ? ", oldModel=" + Arrays.toString(oldState)
                 + ", newModel=" + Arrays.toString(toModelState()) : ""));
 
+        mLastConfigChangeFromDisplay = fromDisplayChange;
         if (fromDisplayChange && !modelPropsChanged && !layoutChanged) {
             FileLog.d(TAG, "onConfigChanged: nothing relevant changed, skipping listeners");
             return;

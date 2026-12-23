@@ -17,10 +17,14 @@
 package com.android.launcher3.widget;
 
 import android.content.Context;
+import android.os.Looper;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.RemoteViews;
 
+import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
+
 import com.android.launcher3.util.SafeCloseable;
+
 
 import java.util.Collections;
 import java.util.Set;
@@ -34,8 +38,23 @@ public class ListenableHostView extends LauncherAppWidgetHostView {
         super(context);
     }
 
+    /**
+     * tw5: true if this callback arrived off the main thread (e.g. dispatched synchronously by
+     * AppWidgetHost.startListening() on UiThreadHelper on Android 15) and was re-posted to main.
+     */
+    private boolean repostToMainIfNeeded(Runnable callback) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN_EXECUTOR.execute(callback);
+            return true;
+        }
+        return false;
+    }
+
     @Override
     public void updateAppWidget(RemoteViews remoteViews) {
+        if (repostToMainIfNeeded(() -> updateAppWidget(remoteViews))) {
+            return;
+        }
         super.updateAppWidget(remoteViews);
         mUpdateListeners.forEach(Runnable::run);
     }

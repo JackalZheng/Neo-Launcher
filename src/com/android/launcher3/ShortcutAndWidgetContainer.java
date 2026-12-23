@@ -207,7 +207,8 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
             return;
         }
 
-        int horizontalInset = (int) Math.ceil(cellLayout.getUnusedHorizontalSpace() / 2f);
+        int horizontalInset = (int) Math.ceil(
+                Math.max(0, cellLayout.getUnusedHorizontalSpace()) / 2f);
         int leftOutset = cellLayout.getPaddingLeft() + horizontalInset;
         int rightOutset = cellLayout.getPaddingRight() + horizontalInset;
         lp.x -= leftOutset;
