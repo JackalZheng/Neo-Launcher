@@ -493,7 +493,8 @@ public abstract class BaseActivity extends Activity implements ActivityContext,
 
     @Override
     public void onDisplayInfoChanged(Context context, Info info, int flags) {
-        if ((flags & CHANGE_ROTATION) != 0 && mDeviceProfile.isVerticalBarLayout()) {
+        if (mDeviceProfile != null && (flags & CHANGE_ROTATION) != 0
+                && mDeviceProfile.isVerticalBarLayout()) {
             reapplyUi();
         }
     }

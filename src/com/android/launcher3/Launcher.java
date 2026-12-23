@@ -442,6 +442,12 @@ public class Launcher extends StatefulActivity<LauncherState>
         mStartupLatencyLogger.logStart(LAUNCHER_LATENCY_STARTUP_ACTIVITY_ON_CREATE);
 
         super.onCreate(savedInstanceState);
+        // tw5: a MAIN/LAUNCHER (non-HOME) launch creates a second NeoLauncher instance in a
+        // standard task next to the home task. Redirect it to the HOME task and finish before
+        // binding LauncherModel / AppWidgetHost, so the two instances cannot fight over them.
+        if (redirectNonHomeLauncherLaunch()) {
+            return;
+        }
         mWallpaperThemeManager = new WallpaperThemeManager(this);
 
         LauncherAppState app = LauncherAppState.getInstance(this);
@@ -548,6 +554,43 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
         mStartupLatencyLogger.logEnd(LAUNCHER_LATENCY_STARTUP_ACTIVITY_ON_CREATE);
         TestEventEmitter.sendEvent(TestEvent.LAUNCHER_ON_CREATE);
+    }
+
+    /**
+     * tw5: true if this instance was a non-HOME MAIN/LAUNCHER launch that has been redirected to
+     * the HOME task and finished during {@link #onCreate}. Such an instance never initialized the
+     * launcher UI, model callbacks or widget holder, so later lifecycle callbacks must not touch
+     * them.
+     */
+    private boolean mRedirectedNonHomeLaunch;
+
+    private boolean redirectNonHomeLauncherLaunch() {
+        final Intent intent = getIntent();
+        if (intent == null
+                || !Intent.ACTION_MAIN.equals(intent.getAction())
+                || !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                || intent.hasCategory(Intent.CATEGORY_HOME)) {
+            return false;
+        }
+        mRedirectedNonHomeLaunch = true;
+        Log.i(TAG, "tw5: non-HOME MAIN/LAUNCHER launch, redirecting to HOME task: " + intent);
+        final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .setPackage(getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(homeIntent);
+        } catch (RuntimeException e) {
+            // Never crash here; simply drop this duplicate instance.
+            Log.w(TAG, "tw5: failed to redirect to HOME", e);
+        }
+        finish();
+        return true;
+    }
+
+    /** tw5: see {@link #mRedirectedNonHomeLaunch}. */
+    protected boolean isRedirectedNonHomeLaunch() {
+        return mRedirectedNonHomeLaunch;
     }
 
     protected ModelCallbacks createModelCallbacks() {
@@ -1025,6 +1068,8 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onStop() {
+        // tw5: redirected instances still run StatefulActivity.onStop via super, which is made
+        // null-safe there for an uninitialized drag layer / state manager.
         super.onStop();
         if (mDeferOverlayCallbacks) {
             checkIfOverlayStillDeferred();
@@ -1041,6 +1086,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onStart() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onStart();
+            return;
+        }
         TraceHelper.INSTANCE.beginSection(ON_START_EVT);
         super.onStart();
         if (!mDeferOverlayCallbacks) {
@@ -1236,6 +1285,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onResume() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onResume();
+            return;
+        }
         TraceHelper.INSTANCE.beginSection(ON_RESUME_EVT);
         super.onResume();
         applyPendingIdpChange();
@@ -1252,6 +1305,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onPause() {
+        if (mRedirectedNonHomeLaunch) {
+            super.onPause();
+            return;
+        }
         // Ensure that items added to Launcher are queued until Launcher returns
         ItemInstallQueue.INSTANCE.get(this).pauseModelPush(FLAG_ACTIVITY_PAUSED);
 
@@ -1554,12 +1611,18 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mOverlayManager.onAttachedToWindow();
     }
 
     @Override
     public void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mOverlayManager.onDetachedFromWindow();
         closeContextMenu();
     }
@@ -1573,6 +1636,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onNewIntent(Intent intent) {
+        if (mRedirectedNonHomeLaunch) {
+            super.onNewIntent(intent);
+            return;
+        }
         if (Utilities.isRunningInTestHarness()) {
             Log.d(TestProtocol.PERMANENT_DIAG_TAG, "Launcher.onNewIntent: " + intent);
         }
@@ -1725,6 +1792,9 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onRestoreInstanceState(Bundle state) {
         super.onRestoreInstanceState(state);
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         IntSet synchronouslyBoundPages = mModelCallbacks.getSynchronouslyBoundPages();
         if (synchronouslyBoundPages != null) {
             synchronouslyBoundPages.forEach(screenId -> {
@@ -1738,6 +1808,10 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        if (mRedirectedNonHomeLaunch) {
+            super.onSaveInstanceState(outState);
+            return;
+        }
         outState.putIntArray(RUNTIME_STATE_CURRENT_SCREEN_IDS,
                 mWorkspace.getCurrentPageScreenIds().getArray().toArray());
         outState.putInt(RUNTIME_STATE, mStateManager.getState().ordinal);
@@ -1773,6 +1847,9 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         ACTIVITY_TRACKER.onContextDestroyed(this);
 
         SettingsCache.INSTANCE.get(this).unregister(TOUCHPAD_NATURAL_SCROLLING,
@@ -3147,6 +3224,9 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     public void onTopResumedActivityChanged(boolean isResumed) {
+        if (mRedirectedNonHomeLaunch) {
+            return;
+        }
         mIsTopResumedActivity = isResumed;
         mLauncherUiState.setIsTopResumedActivity(isResumed);
     }

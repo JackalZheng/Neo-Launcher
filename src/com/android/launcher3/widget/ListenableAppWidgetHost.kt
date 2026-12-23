@@ -19,6 +19,7 @@ package com.android.launcher3.widget
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
+import android.os.Looper
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.util.Executors
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
@@ -52,6 +53,14 @@ open class ListenableAppWidgetHost(private val ctx: Context, hostId: Int) :
     }
 
     override fun onProviderChanged(appWidgetId: Int, appWidget: AppWidgetProviderInfo) {
+        // tw5: on Android 15 AppWidgetHost.startListening() dispatches pending updates
+        // synchronously on the calling thread, which is UiThreadHelper for
+        // LauncherWidgetHolder.startListening(). The provider update touches widget views
+        // (setAppWidget / updateAppWidget -> addView / requestLayout), so move it to main.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN_EXECUTOR.execute { onProviderChanged(appWidgetId, appWidget) }
+            return
+        }
         val info = LauncherAppWidgetProviderInfo.fromProviderInfo(ctx, appWidget)
         super.onProviderChanged(appWidgetId, info)
         // The super method updates the dimensions of the providerInfo. Update the

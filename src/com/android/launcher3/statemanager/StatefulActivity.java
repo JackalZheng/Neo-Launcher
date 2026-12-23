@@ -104,6 +104,9 @@ public abstract class StatefulActivity<STATE_TYPE extends BaseState<STATE_TYPE>>
 
     @Override
     public void reapplyUi() {
+        if (getRootView() == null || getStateManager() == null) {
+            return; // tw5: launcher UI never initialized (redirected duplicate instance).
+        }
         getRootView().dispatchInsets();
         getStateManager().reapplyState(true /* cancelCurrentAnimation */);
     }
@@ -111,6 +114,12 @@ public abstract class StatefulActivity<STATE_TYPE extends BaseState<STATE_TYPE>>
     @Override
     protected void onStop() {
         BaseDragLayer dragLayer = getDragLayer();
+        if (dragLayer == null || getStateManager() == null) {
+            // tw5: activity finished during onCreate before the launcher UI was initialized
+            // (redirected duplicate NeoLauncher instance).
+            super.onStop();
+            return;
+        }
         final boolean wasActive = isUserActive();
         final STATE_TYPE origState = getStateManager().getState();
         final int origDragLayerChildCount = dragLayer.getChildCount();

@@ -119,6 +119,10 @@ class NeoLauncher : Launcher(), SavedStateRegistryOwner,
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs.registerCallback(prefCallback)
         super.onCreate(savedInstanceState)
+        if (isRedirectedNonHomeLaunch) {
+            // tw5: redirected duplicate instance; Launcher skipped its initialization.
+            return
+        }
         savedStateRegistryController.performRestore(savedInstanceState)
 
         MODEL_EXECUTOR.handler.postAtFrontOfQueue { loadHiddenApps(prefs.drawerHiddenAppSet.getValue()) }
@@ -499,6 +503,9 @@ class NeoLauncher : Launcher(), SavedStateRegistryOwner,
 
     override fun onResume() {
         super.onResume()
+        if (isRedirectedNonHomeLaunch) {
+            return
+        }
         // lifecycle handled by the Activity/Launcher base class
         restartIfPending()
         SmartspaceProvider.INSTANCE.get(this).checkSetup()
